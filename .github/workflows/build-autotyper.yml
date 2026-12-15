@@ -1,0 +1,21 @@
+name: Build AutoTyper for Mac
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'autotyper/**'
+      - '.github/workflows/build-autotyper.yml'
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile AutoTyper
+        run: bash autotyper/build.sh
+      - name: Package AutoTyper
+        run: cd dist && ditto -c -k --sequesterRsrc --keepParent AutoTyper.app 'Press Me - AutoTyper.zip'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Press Me - AutoTyper
+          path: 'dist/Press Me - AutoTyper.zip'
