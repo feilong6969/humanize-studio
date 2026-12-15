@@ -15,10 +15,20 @@ final class TypingEngine: ObservableObject {
 
     private var task: Task<Void, Never>?
     private var target: NSRunningApplication?
+    private var lastExternalApp: NSRunningApplication?
+    private var appObserver: NSObjectProtocol?
     private var keyboardMonitor: Any?
     private var currentIndex = 0
 
     init() {
+        appObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification,
+            object: nil, queue: .main
+        ) { [weak self] note in
+            guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+                  app.bundleIdentifier != Bundle.main.bundleIdentifier else { return }
+            Task { @MainActor in self?.lastExternalApp = app }
+        }
         keyboardMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
             if event.keyCode == 53 {
                 Task { @MainActor in self?.pause() }
@@ -28,6 +38,7 @@ final class TypingEngine: ObservableObject {
 
     deinit {
         if let monitor = keyboardMonitor { NSEvent.removeMonitor(monitor) }
+        if let observer = appObserver { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
         task?.cancel()
     }
 
@@ -45,7 +56,7 @@ final class TypingEngine: ObservableObject {
         fraction = 0
         isPaused = false
         isRunning = true
-        guard let app = NSWorkspace.shared.frontmostApplication else {
+        guard let app = lastExternalApp else {
             status = "Open a target app and click its text field first."
             isRunning = false
             return
@@ -91,13 +102,13 @@ final class TypingEngine: ObservableObject {
         for second in stride(from: countdownSeconds, through: 1, by: -1) {
             countdown = second
             status = "Starting in \(second)… Switch to the text field."
-            if !await sleep(1) { return }
+            if !(await sleep(1)) { return }
         }
         countdown = 0
         // Return to the previously active application; never choose another target silently.
         target.activate(options: [.activateIgnoringOtherApps])
         NSApp.hide(nil)
-        if !await sleep(0.4) { return }
+        if !(await sleep(0.4)) { return }
         let chars = Array(text)
         while currentIndex < chars.count {
             if Task.isCancelled { return }
@@ -112,7 +123,7 @@ final class TypingEngine: ObservableObject {
                 let wrong: Character = char.isUppercase ? "X" : "x"
                 if wrong != char {
                     type(wrong)
-                    if !await sleep(0.08) { return }
+                    if !(await sleep(0.08)) { return }
                     key(51) // Backspace
                 }
             }
@@ -124,7 +135,7 @@ final class TypingEngine: ObservableObject {
             if ".,!?:;".contains(char) { delay += Double.random(in: 0.12...0.33) }
             if char == " " { delay += Double.random(in: 0.03...0.12) }
             if isNewline { delay += Double.random(in: 0.35...0.8) }
-            if !await sleep(delay) { return }
+            if !(await sleep(delay)) { return }
         }
         isRunning = false
         status = "Done. All characters entered."
